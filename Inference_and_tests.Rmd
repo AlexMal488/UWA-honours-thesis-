@@ -1,0 +1,369 @@
+
+Score predictions 
+
+```{r}
+##Used to determine win draw loss probabilities 
+winDrawLossPer <- function(x.vec) {
+  home.win.per <- mean(as.numeric(x.vec > 0))
+  draw.per <- mean(as.numeric(x.vec == 0))
+  away.win.per <- mean(as.numeric(x.vec < 0))
+  c(home.win.per, draw.per ,away.win.per)
+}
+
+
+## Here it is setup to give predictions for round 30, we really just need the first line if we are doing more predictions. per.chance.mat.ar and alterations are needed to compute the brier score. 
+per.chance.mat.ar <- apply(fit_ar_model_rnd30$goalDiff, 2, winDrawLossPer)
+
+sd.ests <- round(apply(fit_ar_model_rnd30$goalDiff,2,sd),2)
+
+sim.pred.mat.ar <- matrix(c("goal diff", avg.pred.goal.diff.rnd30,
+                         "actual result", actual.total.diff.rnd30,
+                         "prediction correct?", correct.vec.ar.rnd30,
+                         "home win prob", per.chance.mat.ar[1,],
+                         "draw prob", per.chance.mat.ar[2,],
+                         "home loss prob", per.chance.mat.ar[3,],
+                         "simulated sd ests", sd.ests
+                         ), nrow = 7, byrow = T)
+
+sim.pred.mat.ar
+```
+
+Time series plots 
+AR model 
+```{r}
+fit <- rstan::extract(ar_fit_data_full_season)
+
+goal.attack.strenghts.mat <- apply(fit$attackGoals, 2:3, mean)
+
+
+##replace goal.attack.strenghts.mat with this to see defence scores 
+goal.defend.strenghts.mat <- apply(fit$defend, 2:3, mean)
+
+
+
+
+df <- as.data.frame(goal.attack.strenghts.mat)
+df$period <- 1:n.periods
+colnames(df)[1:n.teams] <- teams
+
+df_long <- melt(df, id.vars = "period")
+
+team_colors_25 <- c("#E6194B","#3CB44B","#4363D8","#F58231","#911EB4","#42D4F4","#F032E6","#BFEF45",
+                    "#469990","#9A6324","#800000","#808000","#000075","#A9A9A9","#E6BEFF","#AAFFC3"
+                    ,"#FFD8B1","#DCBEFF","#B15928","#1F78B4","#FF7F00","#6A3D9A","#33A02C","#FB9A99"
+                    ,"#FDBF6F"
+)
+
+ggplot(df_long, aes(x = period, y = value, colour = variable)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(values = setNames(team_colors_25, levels(df_long$variable))) +
+  labs(x = "Time Period", y = "Attack Strength", colour = "Team") +
+  guides(colour = guide_legend(ncol = 2)) +
+  theme_minimal() +
+  theme(legend.text = element_text(size = 8))
+```
+
+MA model 
+
+
+```{r}
+ma_5_full_season <- rstan:extract(model_time_diff_full_season)
+
+goal.attack.strenghts.mat <- apply(ma_5_full_season$attackGoals, 2:3, mean)
+
+goal.defend.strenghts.mat <- apply(ma_5_full_season$defend, 2:3, mean)
+
+
+df <- as.data.frame(goal.attack.strenghts.mat)
+df$period <- 1:n.periods
+colnames(df)[1:n.teams] <- teams
+
+df_long <- melt(df, id.vars = "period")
+
+
+team_colors_25 <- c("#E6194B","#3CB44B","#4363D8","#F58231","#911EB4","#42D4F4","#F032E6","#BFEF45",
+  "#469990", "#9A6324","#800000","#808000", "#000075","#A9A9A9","#E6BEFF","#AAFFC3","#FFD8B1", 
+  "#DCBEFF","#B15928","#1F78B4","#FF7F00","#6A3D9A","#33A02C","#FB9A99","#FDBF6F"
+)
+
+ggplot(df_long, aes(x = period, y = value, colour = variable)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(values = setNames(team_colors_25, levels(df_long$variable))) +
+  labs(x = "Time Period", y = "Attack Strength", colour = "Team") +
+  guides(colour = guide_legend(ncol = 2)) +
+  theme_minimal() +
+  theme(legend.text = element_text(size = 8))
+```
+
+
+Brier Score 
+
+```{r}
+number_to_vector <- function(x) {
+  if (x > 0) {
+    return(c(1, 0, 0))
+  } else if (x == 0) {
+    return(c(0, 1, 0))
+  } else {
+    return(c(0, 0, 1))
+  }
+}
+
+classify_numbers <- function(numbers) {
+  lapply(numbers, number_to_vector)
+}
+
+
+to_matrix <- function(numbers) {
+  result <- classify_numbers(numbers)
+  do.call(rbind, result)
+}
+
+
+
+brier_score <- function(predicted, results){
+  sum_brier <- sum((predicted - results)^2)
+  brier_score <- 1 / nrow(predicted) * sum_brier 
+  return(brier_score)
+}
+
+```
+
+```{r}
+predicted_full <- t(per.chance.mat.ma.full)
+
+##actual.total.diff.full is given by the home goals take the away goals 
+observed_full<- actual.total.diff.full
+
+results_full <- to_matrix(observed_full)
+
+brier_score_full <- brier_score(predicted_full, results_full)
+brier_score_full
+```
+
+
+
+Reliability Plot
+
+```{r}
+N <- nrow(predicted_full)
+naive_probs <- matrix(1/3, nrow = N, ncol = 3)
+results_test <- results_full
+naive_result <- brier_score(naive_probs, results_test)
+
+
+breaks <- seq(0, 1, by = 0.1)
+bins <- cut(predicted_full[, 1], breaks = breaks)
+cal_df <- data.frame(
+  predicted = predicted_full[, 1],
+  actual = results_test[, 1],
+  bin       = bins
+) |>
+  group_by(bin) |>
+  summarise(mean_pred = mean(predicted), mean_actual = mean(actual))
+
+plot(cal_df$mean_pred, cal_df$mean_actual,
+     xlim = c(0,1), ylim = c(0,1),
+     xlab = "Mean Predicted Probability",
+     ylab = "Actual Frequency",
+     main = "Reliability Diagram - Home Win, Moving Average")
+abline(0, 1, col = "red", lty = 2)  
+```
+
+Diebold-Mariano test 
+
+```{r}
+##Need Brier score for individual games here not just total
+Diebold_Mariano <- function(predicted, results){
+  sum_brier <- rowSums((predicted - results)^2)
+ 
+}
+
+bs_ma <- Diebold_Mariano(predicted_full, results_full)
+
+bs_ar <- Diebold_Mariano(predicted_ar_full, results_ar_full)
+
+dm.test(
+  e1 = sqrt(bs_ma),
+  e2 = sqrt(bs_ar),
+  alternative = "two.sided", 
+  h = 1,                    
+  power = 2                  
+)
+```
+
+
+
+Predictive points
+
+Setup
+```{r}
+epl_fixtures <- epl_formatted[761:1061,]
+team_names <- epl_formatted[761:781, c("home.name", "home.index")] %>%
+  distinct() %>%
+  arrange(home.index)
+
+team_lookup <- setNames(team_names$home.name, team_names$home.index)
+
+
+winDrawLossPer <- function(x.vec) {
+  c(
+    home.win = mean(x.vec > 0),
+    draw     = mean(x.vec == 0),
+    away.win = mean(x.vec < 0)
+  )
+}
+
+extract_exp_points <- function(fit) {
+  draws     <- rstan::extract(fit)
+  goal_diff <- draws$goalDiff
+  probs     <- t(apply(goal_diff, 2, winDrawLossPer))
+  list(
+    home = probs[, "home.win"] * 3 + probs[, "draw"] * 1,
+    away = probs[, "away.win"] * 3 + probs[, "draw"] * 1
+  )
+}
+```
+
+Graph construction
+
+```{r}
+goals_to_points <- function(hg, ag) {
+  list(
+    home = ifelse(hg > ag, 3, ifelse(hg == ag, 1, 0)),
+    away = ifelse(ag > hg, 3, ifelse(ag == hg, 1, 0))
+  )
+}
+
+pts <- goals_to_points(epl_fixtures$home.goals, epl_fixtures$away.goals)
+
+
+
+df_home <- epl_fixtures %>%
+  mutate(
+    team          = home.index,
+    points        = pts$home,
+    exp_pts_ma5   = exp_ma5$home,
+    exp_pts_ar1   = exp_ar1$home,
+    match_num     = row_number()
+  ) %>%
+  select(team, match_num, points, exp_pts_ma5, exp_pts_ar1)
+
+df_away <- epl_fixtures %>%
+  mutate(
+    team          = away.index,
+    points        = pts$away,
+    exp_pts_ma5   = exp_ma5$away,
+    exp_pts_ar1   = exp_ar1$away,
+    match_num     = row_number()
+  ) %>%
+  select(team, match_num, points, exp_pts_ma5, exp_pts_ar1)
+
+df_long <- bind_rows(df_home, df_away) %>%
+  arrange(team, match_num) %>%
+  group_by(team) %>%
+  mutate(
+    team_match         = row_number(),
+    cum_points         = cumsum(points),
+    cum_exp_pts_ma5    = cumsum(exp_pts_ma5),
+    cum_exp_pts_ar1    = cumsum(exp_pts_ar1)
+  ) %>%
+  ungroup() %>%
+  mutate(
+    team_label = factor(
+      team_lookup[as.character(team)],
+      levels = team_lookup[as.character(sort(unique(team)))]
+    )
+  )
+
+
+
+theme_grid <- function() {
+  theme_minimal(base_family = "sans") +
+    theme(
+      plot.background   = element_rect(fill = "white", colour = NA),
+      panel.background  = element_rect(fill = "white", colour = NA),
+      panel.grid.major  = element_line(colour = "black", linewidth = 0.3),
+      panel.grid.minor  = element_blank(),
+      plot.title        = element_text(colour = "black", size = 14,
+                                       face = "bold", margin = margin(b = 4)),
+      plot.subtitle     = element_text(colour = "black", size = 9,
+                                       margin = margin(b = 12)),
+      axis.text         = element_text(colour = "black", size = 6.5),
+      axis.title        = element_text(colour = "black", size = 7.5),
+      strip.text        = element_text(colour = "black", size = 7.5,
+                                       face = "bold",
+                                       margin = margin(b = 3, t = 3)),
+      strip.background  = element_rect(fill = "white", colour = NA),
+      legend.position   = "bottom",
+      legend.background = element_rect(fill = "white", colour = NA),
+      legend.text       = element_text(colour = "black", size = 9),
+      legend.title      = element_blank(),
+      legend.key.size   = unit(0.6, "cm"),
+      plot.caption      = element_text(colour = "black", size = 7,
+                                       margin = margin(t = 10)),
+      panel.spacing     = unit(0.6, "lines")
+    )
+}
+
+
+n_team_matches <- max(df_long$team_match)
+
+df_plot <- df_long %>%
+  pivot_longer(
+    cols      = c(cum_points, cum_exp_pts_ma5, cum_exp_pts_ar1),
+    names_to  = "series",
+    values_to = "value"
+  ) %>%
+  mutate(series = recode(series,
+    "cum_points"      = "Observed",
+    "cum_exp_pts_ma5" = "MA(5) Expected",
+    "cum_exp_pts_ar1" = "AR(1) Expected"
+    
+  ),
+  series = factor(series, levels = c("Observed", "MA(5) Expected", "AR(1) Expected"))
+  )
+
+
+
+ggplot(df_plot, aes(x = team_match, y = value,
+                    colour = series, linetype = series, alpha = series)) + 
+  geom_step(linewidth = 0.7) +
+  facet_wrap(~ team_label, ncol = 4) +
+  scale_colour_manual(
+    values = c(
+      "Observed"       = "blue",
+      "MA(5) Expected" = "orange",
+      "AR(1) Expected" = "darkgreen"
+
+    )
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Observed"       = "solid",
+      "MA(5) Expected" = "solid",
+      "AR(1) Expected" = "dashed"
+
+    )
+  ) +
+  scale_alpha_manual(               
+    values = c(
+      "Observed"       = 1,
+      "MA(5) Expected" = 1,
+      "AR(1) Expected" = 1
+    )
+  ) +
+  scale_x_continuous(
+    name   = "Match",
+    breaks = seq(1, n_team_matches, by = max(1, floor(n_team_matches / 5)))
+  ) +
+  scale_y_continuous(name = "Cumulative Points") +
+  labs(
+    title    = "EPL — Observed vs MA(5) vs AR(1) Expected Cumulative Points",
+    subtitle = "Blue = observed  |  Orange = MA(5) expected  |  Green = AR(1) expected"
+  ) +
+  guides(alpha = "none") +             
+  theme_grid()
+```
+
+

@@ -1,0 +1,500 @@
+Models Code Final 
+
+AR Cholesky decomposition
+
+```{stan output.var="EPLAR", label = eplar, cache = TRUE}
+data {
+  // Number of teams
+  int<lower=1> N;
+
+  // Number of games
+  int<lower=1> G;
+
+  // Number of periods
+  int<lower=1> T;
+
+  // Period index for each game
+  int<lower=1, upper=T> period[G];
+
+  // Home and away teams
+  int<lower=1, upper=N> home[G];
+  int<lower=1, upper=N> away[G];
+
+  // Observed scores
+  int<lower=0> homeGoals[G];
+  int<lower=0> awayGoals[G];
+
+  // Sum-to-zero matrices
+  matrix[N-1, N-1] Smat;
+  matrix[N-1, N] JmatTrans;
+
+  // Future prediction fixtures
+  int<lower=1> N_Matches;
+  int<lower=1, upper=N> nextHome[N_Matches];
+  int<lower=1, upper=N> nextAway[N_Matches];
+}
+
+transformed data {
+
+  real lmaxScore;
+
+  row_vector[N-1] Zeros;
+
+  matrix[N-1, N-1] L;
+
+  lmaxScore = log(400 * (max(homeGoals) + 1));
+
+  for(i in 1:(N-1))
+    Zeros[i] = 0.0;
+
+
+  L = cholesky_decompose(Smat);
+}
+
+parameters {
+
+
+  real<lower=0, upper=lmaxScore> delta;
+
+
+  matrix[T, N-1] zAtt;
+  matrix[T, N-1] zDef;
+
+
+  row_vector[N-1] zMuAtt;
+  row_vector[N-1] zMuDef;
+
+
+  real<lower=0, upper=1> phiAtt;
+  real<lower=0, upper=1> phiDef;
+
+
+  real<lower=0.02, upper=0.8> stdAtt;
+  real<lower=0.02, upper=0.8> stdDef;
+
+
+  real<lower=0.005, upper=1> muStd;
+}
+
+transformed parameters {
+
+
+  matrix[T, N-1] attack_raw;
+  matrix[T, N-1] defend_raw;
+
+  matrix[T, N] attack;
+  matrix[T, N] defend;
+
+
+  row_vector[N-1] muAtt_raw;
+  row_vector[N-1] muDef_raw;
+
+  row_vector[N] muAtt;
+  row_vector[N] muDef;
+
+
+  muAtt_raw =
+    muStd * (zMuAtt * L');
+
+  muDef_raw =
+    muStd * (zMuDef * L');
+
+
+  attack_raw[1] =
+    muAtt_raw
+    + stdAtt * (zAtt[1] * L');
+
+  defend_raw[1] =
+    muDef_raw
+    + stdDef * (zDef[1] * L');
+
+
+  for(k in 1:(T-1)) {
+
+    attack_raw[k+1] =
+      phiAtt * attack_raw[k]
+      + muAtt_raw
+      + stdAtt
+        * (zAtt[k+1] * L');
+
+    defend_raw[k+1] =
+      phiDef * defend_raw[k]
+      + muDef_raw
+      +  stdDef
+        * (zDef[k+1] * L');
+  }
+
+
+  attack = attack_raw * JmatTrans;
+  defend      = defend_raw      * JmatTrans;
+
+  muAtt = muAtt_raw * JmatTrans;
+  muDef      = muDef_raw      * JmatTrans;
+}
+
+model {
+
+
+  to_vector(zAtt) ~ normal(0, 1);
+  to_vector(zDef) ~ normal(0, 1);
+
+  zMuAtt ~ normal(0, 1);
+  zMuDef ~ normal(0, 1);
+
+
+  phiAtt ~ beta(20, 5);
+  phiDef ~ beta(20, 5);
+
+
+  stdAtt ~ normal(0.08, 0.05);
+  stdDef ~ normal(0.08, 0.05);
+
+  muStd ~ normal(0.10, 0.05);
+
+
+  for(q in 1:G) {
+
+    int k;
+    int hm;
+    int aw;
+
+    real lambda_home;
+    real lambda_away;
+
+    k  = period[q];
+    hm = home[q];
+    aw = away[q];
+
+    lambda_home =
+      attack[k, hm]
+      - defend[k, aw]
+      + delta;
+
+    lambda_away =
+      attack[k, aw]
+      - defend[k, hm];
+
+    homeGoals[q] ~ poisson_log(lambda_home);
+    awayGoals[q] ~ poisson_log(lambda_away);
+  }
+}
+
+generated quantities {
+
+  vector[N_Matches] goalDiff;
+
+  for(i in 1:N_Matches) {
+
+    int hm;
+    int aw;
+
+    real p1;
+    real p2;
+
+
+    int hmGoals;
+    int awGoals;
+
+    hm = nextHome[i];
+    aw = nextAway[i];
+
+    p1 = attack[T, hm] - defend[T, aw]+ delta;
+
+    p2 =attack[T, aw]- defend[T, hm];
+
+
+    hmGoals = poisson_rng(exp(p1));
+    awGoals = poisson_rng(exp(p2));
+
+    goalDiff[i] = hmGoals - awGoals;
+  }
+}
+```
+
+
+
+
+
+
+
+
+
+EPL - This is the old model without the Cholsky implementation. 
+
+```{stan output.var="EPL", label = epl, cache = TRUE}
+data {
+  //Number of teams
+  int<lower=1> N;
+
+  //Number of games
+  int<lower=1> G;
+
+  //Number of rounds
+  int<lower=1> T;
+
+  //Round index for each game 
+  int<lower=1, upper=T> period[G];
+
+  //Home and Away teams
+  int<lower=1, upper=N> home[G];
+  int<lower=1, upper=N> away[G];
+
+
+  //Home and away goals 
+  int<lower=0> homeGoals[G];
+  int<lower=0> awayGoals[G];
+
+  matrix[N-1, N-1] Smat;
+  matrix[N-1, N] JmatTrans;
+  
+  
+  //Data to predict upcoming fixtures 
+  int  N_Matches;
+  int <lower = 1, upper = N> nextHome[N_Matches];
+  int <lower = 1, upper = N> nextAway[N_Matches];
+
+
+}
+
+transformed data {
+  real lmaxScore;
+  row_vector[N-1] Zeros;
+
+  lmaxScore = log(400 * (max(homeGoals) + 1));
+
+  for (i in 1:(N-1)){
+    Zeros[i] = 0.0;
+  }
+}
+
+
+parameters {
+  real<lower=0, upper=lmaxScore> delta;
+  
+  matrix[T, N-1] epsAtt;
+  matrix[T, N-1] epsDef;
+
+  row_vector[N-1] muAtt_raw;
+  row_vector[N-1] muDef_raw;
+
+  real<lower=0.005, upper=1> muStd;
+
+  // MA(5) coefficients
+  vector[5] thetaAtt;
+  vector[5] thetaDef;
+
+  real<lower=0.02, upper = 0.8> stdAtt;
+  real<lower=0.02, upper = 0.8> stdDef;
+}
+
+
+transformed parameters {
+
+  matrix[T, N-1] attack_raw;
+  matrix[T, N-1] defend_raw;
+
+  matrix[T, N] attack;
+  matrix[T, N] defend;
+
+  row_vector[N] muAtt;
+  row_vector[N] muDef;
+
+  for (t in 1:T) {
+    attack_raw[t] = muAtt_raw + epsAtt[t];
+    defend_raw[t]      = muDef_raw      + epsDef[t];
+
+    for (l in 1:5) {
+      if (t > l) {
+        attack_raw[t] += thetaAtt[l] * epsAtt[t-l];
+        defend_raw[t]      += thetaDef[l] * epsDef[t-l];
+      }
+    }
+  }
+
+  attack = attack_raw * JmatTrans;
+  defend      = defend_raw * JmatTrans;
+
+  muAtt = muAtt_raw * JmatTrans;
+  muDef      = muDef_raw * JmatTrans;
+}
+
+
+model {
+
+  muAtt_raw ~ multi_normal(Zeros, muStd * Smat);
+  muDef_raw      ~ multi_normal(Zeros, muStd * Smat);
+  
+  thetaAtt ~ normal(0, 0.3);
+  thetaDef ~ normal(0, 0.3);
+
+  stdAtt ~ normal(0.2, 0.1);
+  stdDef ~ normal(0.2, 0.1);
+  
+    for (t in 1:T) {
+    epsAtt[t] ~ multi_normal(Zeros, stdAtt * Smat);
+    epsDef[t] ~ multi_normal(Zeros, stdDef * Smat);
+  }
+
+  for(q in 1:G){
+    int k  = period[q];
+    int hm = home[q];
+    int aw = away[q];
+
+    real lambda_home = exp(attack[k, hm] - defend[k, aw] + delta);
+    real lambda_away = exp(attack[k, aw] - defend[k, hm]);
+
+    homeGoals[q] ~ poisson(lambda_home);
+    awayGoals[q] ~ poisson(lambda_away);
+  }
+}
+
+generated quantities{
+
+  vector[N_Matches] goalDiff;
+
+  for (i in 1:N_Matches) {
+    int hm;
+    int aw;
+    int hmGoals;
+    int awGoals;
+    real p1;
+    real p2;
+    
+    hm = nextHome[i];
+    aw = nextAway[i];
+
+    p1 = exp(attack[T, hm] - defend[T, aw] + delta);
+    p2 = exp(attack[T, aw] - defend[T, hm]);
+
+   hmGoals = poisson_rng(p1);
+   awGoals = poisson_rng(p2);
+
+   goalDiff[i] = hmGoals - awGoals;
+  }
+}
+
+```
+
+
+
+
+Different team indexes 
+
+```{stan output.var="EPLMATD", label = eplmatd, cache = TRUE}
+data {
+  int<lower=1> N;
+  int<lower=1> G;
+  int<lower=1> T;
+  
+  //seperate game index, based off how many games team played before 
+  int<lower=1, upper=N> home[G];
+ int<lower=1, upper=N> away[G];
+ 
+  int<lower=0> homeGoals[G];
+  int<lower=0> awayGoals[G];
+  matrix[N-1, N-1] Smat;
+  matrix[N-1, N] JmatTrans;
+  int N_Matches;
+  int<lower=1, upper=N> nextHome[N_Matches];
+  int<lower=1, upper=N> nextAway[N_Matches];
+  int<lower=1, upper=T> home_index[G];
+  int<lower=1, upper=T> away_index[G];
+  int<lower=1, upper=T> latest_index[N];
+}
+transformed data {
+  real lmaxScore;
+  row_vector[N-1] Zeros;
+  matrix[N-1, N-1] L;
+  lmaxScore = log(400 * (max(homeGoals) + 1));
+  for (i in 1:(N-1)){
+    Zeros[i] = 0.0;
+  }
+  L = cholesky_decompose(Smat);
+}
+parameters {
+  real<lower=0, upper=lmaxScore> delta;
+  matrix[T, N-1] epsAtt_raw;
+  matrix[T, N-1] epsDef_raw;
+  row_vector[N-1] muAtt_raw;
+  row_vector[N-1] muDef_raw;
+  real<lower=0.005> muStd;
+  vector<lower=-0.5, upper=0.5>[5] thetaAtt;
+  vector<lower=-0.5, upper=0.5>[5] thetaDef;
+  real<lower=0> stdAtt;
+  real<lower=0> stdDef;
+}
+transformed parameters {
+  matrix[T, N-1] epsAtt;
+  matrix[T, N-1] epsDef;
+  matrix[T, N-1] attack_raw;
+  matrix[T, N-1] defend_raw;
+  matrix[T, N] attack;
+  matrix[T, N] defend;
+  row_vector[N] muAtt;
+  row_vector[N] muDef;
+
+  for (t in 1:T) {
+    epsAtt[t] = stdAtt * (epsAtt_raw[t] * L');
+    epsDef[t] = stdDef * (epsDef_raw[t] * L');
+  }
+
+  for (t in 1:T) {
+    attack_raw[t] = muAtt_raw + epsAtt[t];
+    defend_raw[t]      = muDef_raw      + epsDef[t];
+
+    for (l in 1:5) {
+      if (t > l) {
+        attack_raw[t] += thetaAtt[l] * epsAtt[t-l];
+        defend_raw[t]      += thetaDef[l] * epsDef[t-l];
+      }
+    }
+  }
+
+  attack = attack_raw * JmatTrans;
+  defend      = defend_raw      * JmatTrans;
+  muAtt  = muAtt_raw  * JmatTrans;
+  muDef       = muDef_raw       * JmatTrans;
+}
+model {
+
+  muAtt_raw ~ multi_normal(Zeros, muStd * Smat);
+  muDef_raw      ~ multi_normal(Zeros, muStd * Smat);
+
+thetaAtt ~ normal(0, 0.05);
+thetaDef ~ normal(0, 0.05);
+
+stdAtt ~ normal(0.05, 0.03);
+stdDef ~ normal(0.05, 0.03);
+
+muStd ~ normal(0.1, 0.05);
+
+  for (t in 1:T) {
+    epsAtt_raw[t] ~ normal(0, 1);
+    epsDef_raw[t] ~ normal(0, 1);
+  }
+
+  for (q in 1:G) {
+    int hm   = home[q];
+    int aw   = away[q];
+    int k_hm = home_index[q];
+    int k_aw = away_index[q];
+    real lambda_home = attack[k_hm, hm] - defend[k_aw, aw] + delta;
+    real lambda_away = attack[k_aw, aw]  - defend[k_hm, hm];
+    homeGoals[q] ~ poisson_log(lambda_home);
+    awayGoals[q] ~ poisson_log(lambda_away);
+  }
+}
+generated quantities {
+  vector[N_Matches] goalDiff;
+  for (i in 1:N_Matches) {
+    int hm = nextHome[i];
+    int aw = nextAway[i];
+    real p1 = attack[latest_index[hm], hm] - defend[latest_index[aw], aw] + delta;
+    real p2 = attack[latest_index[aw], aw]  - defend[latest_index[hm], hm];
+    int hmGoals = poisson_rng(exp(p1));
+    int awGoals = poisson_rng(exp(p2));
+    goalDiff[i] = hmGoals - awGoals;
+  }
+}
+```
+

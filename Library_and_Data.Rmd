@@ -1,0 +1,199 @@
+Packages and Data sets
+
+```{r}
+library(rstan)
+library(bayesplot)
+library(dplyr)
+library(tidyr)
+library(reshape2)
+library(ggplot2)
+library(forecast)
+library(gt)
+```
+
+
+Data 
+
+
+```{r}
+## Download from football data.co.uk and rename appropriately
+epl_data_2425 <- read.csv("~/Desktop/24:25 Prem.csv")
+epl_data_2526 <- read.csv("~/Desktop/26th April Prem Data.csv")
+epl_data_2324 <- read.csv("~/Desktop/EPL 23:24 data.csv")
+epl_data_2324 <- epl_data_2324[,1:8]
+epl_data_2425 <- epl_data_2425[,1:8]
+epl_data_2526 <- epl_data_2526[,1:8]
+epl_data <- rbind(epl_data_2324, epl_data_2425, epl_data_2526)
+```
+
+
+Data cleaning, this here is the data needed for the first two models, sorted by rounds and not matches played. 
+```{r}
+## Match week every ten rounds 
+epl_data <- epl_data %>%
+  mutate(round = ((row_number() - 1) %/% 10) + 1)
+
+
+teams <- sort(unique(c(epl_data$HomeTeam, epl_data$AwayTeam)))
+team_index <- setNames(seq_along(teams), teams)
+
+
+epl_formatted_non_date <- epl_data %>%
+  mutate(
+    home.name = HomeTeam,
+    away.name = AwayTeam,
+    home.index = team_index[HomeTeam],
+    away.index = team_index[AwayTeam],
+    home.goals = FTHG,
+    away.goals = FTAG
+  ) %>%
+  dplyr::select(home.name, away.name, home.index, away.index, home.goals, away.goals, round)
+```
+
+
+
+
+This is the data that is needed for the EPLMATD. Indexes games by the number of games played including that game. E.g round 20 is match 20, but if round 18 game was postponed it is now match 19. 
+```{r}
+epl_data <- epl_data %>%
+  mutate(match_id = row_number())
+
+
+long_data <- epl_data %>%
+  select(match_id, HomeTeam, AwayTeam) %>%
+  pivot_longer(cols = c(HomeTeam, AwayTeam),
+               names_to = "role",
+               values_to = "team") %>%
+  arrange(match_id) %>%
+  group_by(team) %>%
+  mutate(team_round = row_number() ) %>% 
+  ungroup()
+
+
+home_rounds <- long_data %>%
+  filter(role == "HomeTeam") %>%
+  select(match_id, home_round = team_round)
+
+away_rounds <- long_data %>%
+  filter(role == "AwayTeam") %>%
+  select(match_id, away_round = team_round)
+
+
+epl_formatted <- epl_data %>%
+  left_join(home_rounds, by = "match_id") %>%
+  left_join(away_rounds, by = "match_id") %>%
+  mutate(
+    home.name = HomeTeam,
+    away.name = AwayTeam,
+    home.index = team_index[HomeTeam],
+    away.index = team_index[AwayTeam],
+    home.goals = FTHG,
+    away.goals = FTAG
+  ) %>%
+  select(home.name, away.name, home.index, away.index,
+         home.goals, away.goals, home_round, away_round)
+```
+
+
+Model data inputs, for the first two models we can use
+
+
+```{r}
+## Partition data set as you choose, this here splits data into matches before round 30 and round 30, used to predict the results for the round 30 matches. 
+
+epl_formatted_played <- epl_formatted_non_date[1:1051,]
+epl_fixtures <- epl_formatted_non_date[1052:1061,]
+
+next_match_home <- epl_fixtures$home.index
+next_match_away <- epl_fixtures$away.index
+n.matches <- length(next_match_home)
+
+home.index <- epl_formatted_played$home.index
+away.index <- epl_formatted_played$away.index
+
+home.Goals <- epl_formatted_played$home.goals
+away.Goals <- epl_formatted_played$away.goals
+
+period <- epl_formatted_played$round
+n.games <- length(home.index)
+n.periods <- max(epl_formatted_played$round)
+n.teams <- max(epl_formatted$home.index)
+
+ones <- matrix(1, nrow = (n.teams-1), ncol = 1)
+S_t <-  n.teams / (n.teams-1) * (diag(n.teams-1) + ones %*% t(ones))
+
+# Jmat is n * n-1
+J.up.left <- diag(n.teams-1) - (1/n.teams)*(ones %*% t(ones))
+J.bot.left <- - t(ones) * 1/n.teams
+
+Jmat <- rbind(J.up.left, J.bot.left)
+
+
+data_ar_rnd_30 <- list(N = n.teams,
+                G = n.games,
+                T = n.periods,
+                period = period,
+                home = home.index,
+                away = away.index,
+                homeGoals = home.Goals,
+                awayGoals = away.Goals,
+                Smat = S_t,
+                JmatTrans = t(Jmat),                
+                N_Matches = n.matches,
+                nextHome = next_match_home,
+                nextAway = next_match_away
+)
+```
+
+
+Model Data for Model EPLMATD
+
+```{r}
+## Here we use the full data set to fit and then predict the matches from the 2025-26 season. 
+pl_formatted_played <- epl_formatted[1:1061,]
+epl_fixtures <- epl_formatted[761:1061,]
+
+next_match_home <- epl_fixtures$home.index
+next_match_away <- epl_fixtures$away.index
+n.matches <- length(next_match_home)
+
+home.index <- epl_formatted$home.index
+away.index <- epl_formatted$away.index
+
+
+
+home.round <- epl_formatted$home_round
+away.round <- epl_formatted$away_round
+
+## This gives the number of games played by each team up to when you want to predict
+latest.round <- c(107, 106, 106, 106, 106, 68, 106, 106, 106, 106, 106, 30, 106, 106, 106, 106, 106, 106, 106, 106, 106, 30, 106, 106, 107)
+
+home.Goals <- epl_formatted$home.goals
+away.Goals <- epl_formatted$away.goals
+
+period <- epl_formatted$round
+n.games <- length(home.index)
+n.periods <- max(c(home.round, away.round))
+n.teams <- max(epl_formatted$home.index)
+
+
+
+
+dat.list.predictions <- list(N = n.teams,
+                 G = n.games,
+                 T = n.periods,
+                 period = period,
+                 home = home.index,
+                 away = away.index,
+                 homeGoals = home.Goals,
+                 awayGoals = away.Goals,
+                 Smat = S_t,
+                 JmatTrans = t(Jmat),
+                 N_Matches = n.matches,
+                 nextHome = next_match_home,
+                 nextAway = next_match_away,
+                 home_index = home.round,
+                 away_index = away.round,
+                 latest_index = latest.round)
+```
+

@@ -1,0 +1,100 @@
+---
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+Convergence and densities checks.
+
+ACF
+
+```{r}
+post_means_ma <- get_posterior_mean(model_time_diff_full_season, pars = c("attackGoals"))[,5]
+post_means_ma_mat <- matrix(post_means_ma, ncol=25, byrow = TRUE)
+
+acf(post_means_ma_mat[,17], main = "ACF plot for Manchester United, Moving Average")
+
+post_means <- get_posterior_mean(ar_fit_data_full_season, pars = c("attackGoals"))[,5]
+post_means_mat <- matrix(post_means, ncol=25, byrow = TRUE)
+
+acf(post_means_mat[,17], main = "ACF plot for Manchester United, Autoregressive")
+```
+
+
+
+
+Fitting the models 
+
+```{r}
+model_time_diff_full_season <- sampling(EPLMATD, dat.list.predictions)
+```
+
+```{r}
+##data_ar_ten_full_season is data_ar_rnd_30 with epl_formatted_played <- epl_formatted_non_date[1:1061,]
+## epl_fixtures <- epl_formatted_non_date[761:1061,]
+
+ar_fit_data_full_season <- sampling(EPLAR, data_ar_ten_full_season)
+```
+
+
+Traceplots and densitys given through the following code
+
+```{r}
+mcmc_trace(model_time_diff_full_season, pars = c("stdAtt", "stdDef"))
+mcmc_trace(model_time_diff_full_season, pars = c("delta"))
+mcmc_dens(model_time_diff_full_season, pars = c("delta"))
+
+## For side by side plots 
+
+mcmc_combo(model_time_diff_full_season, combo = c("trace", "dens"), pars = c("stdDef", "stdAtt"))
+```
+
+
+
+Poorly behaving traceplot
+
+```{r}
+ma_fit <- sampling(EPL, data_ar_ten_full_season)
+```
+
+```{r}
+mcmc_trace(ma_fit, pars = c("stdAtt", "stdDef"))
+mcmc_trace(model_time_diff_full_season, pars = c("attackGoals_raw[57,4]"))
+```
+
+Additional traceplots found in the Appendices 
+MA
+```{r}
+mcmc_combo(model_time_diff_full_season, pars = c("attack_raw[57,4]","attack_raw[58,4]","attack_raw[59,4]","attack_raw[60,4]"), combo = c("trace", "dens"))
+```
+
+```{r}
+mcmc_combo(model_time_diff_full_season, pars = c("defend_raw[19,17]","muAtt[1]","muAtt[2]","muAtt[25]"), combo = c("trace", "dens"))
+```
+
+```{r}
+mcmc_combo(model_time_diff_full_season, pars = c("thetaAtt[1]", "thetaAtt[3]","thetaDef[3]", "thetaDef[4]"), combo = c("trace", "dens"))
+```
+
+```{r}
+mcmc_combo(model_time_diff_full_season, pars = c("muStd", "stdAtt","stdDef"), combo = c("trace", "dens"))
+```
+
+AR
+
+```{r}
+mcmc_combo(ar_fit_data_full_season, pars = c("attack_raw[23,11]","attack_raw[24,11]","attack_raw[25,11]","attack_raw[26,11]"), combo = c("trace", "dens"))
+```
+
+```{r}
+mcmc_combo(ar_fit_data_full_season, pars = c("defend_raw[31,15]","muAtt[5]","muAtt[7]","muAtt[13]"), combo = c("trace", "dens"))
+```
+
+```{r}
+
+mcmc_combo(ar_fit_data_full_season, pars = c("phiAtt", "phiDef"), combo = c("trace", "dens"))
+```
+
+
+```{r}
+mcmc_combo(ar_fit_data_full_season, pars = c("muStd", "stdAtt","stdDef"), combo = c("trace", "dens"))
+```

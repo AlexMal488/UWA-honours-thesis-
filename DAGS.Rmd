@@ -1,0 +1,285 @@
+DAGs
+
+
+```{r}
+library(ggdag)
+library(ggplot2)
+library(dagitty)
+library(ggtext)
+
+dag <- dagitty('dag {
+  muStd    [pos="0,0"]
+  priors [pos="0,-2"]
+  muAttGoals_raw [pos="-2.5,-1.5"]
+  muDef_raw      [pos="2.5,-1.5"]
+  epsAtt         [pos="-1.5,-2"]
+  epsDef         [pos="1.5,-2"]
+  attackGoals_raw [pos="-2,-4.5"]
+  defend_raw      [pos="2,-4.5"]
+  attackGoals    [pos="-2,-6"]
+  defend         [pos="2,-6"]
+  delta          [pos="0,-6"]
+  lambda_home    [pos="-1,-7.5"]
+  lambda_away    [pos="1,-7.5"]
+  homeGoals      [pos="-1,-9"]
+  awayGoals      [pos="1,-9"]
+  diffGoals [pos="0,-9"]
+  muStd -> muAttGoals_raw
+  muStd -> muDef_raw
+  priors -> epsAtt
+  priors -> epsDef
+  muAttGoals_raw -> attackGoals_raw
+  epsAtt         -> attackGoals_raw
+  priors      -> attackGoals_raw
+  muDef_raw -> defend_raw
+  epsDef    -> defend_raw
+  priors  -> defend_raw
+  attackGoals_raw -> attackGoals
+  defend_raw      -> defend
+  attackGoals -> lambda_home
+  defend      -> lambda_home
+  delta       -> lambda_home
+  attackGoals -> lambda_away
+  defend      -> lambda_away
+  lambda_home -> homeGoals
+  lambda_away -> awayGoals
+  homeGoals -> diffGoals
+  awayGoals -> diffGoals
+}')
+
+tidy_dag <- tidy_dagitty(dag)
+
+node_labels <- c(
+  muStd           = "Uniform variance prior",
+  priors          = "MA(5) priors",
+  muAttGoals_raw  = "Attack mean<br>&mu;<sub>&alpha;</sub>",
+  muDef_raw       = "Defence mean<br>&mu;<sub>&beta;</sub>",
+  epsAtt          = "Attack innovations<br>&epsilon;<sub>&alpha;</sub>",
+  epsDef          = "Defence innovations<br>&epsilon;<sub>&beta;</sub>",
+  attackGoals_raw = "Raw attack strength<br>&alpha;<sub>t,i</sub>",
+  defend_raw      = "Raw defence strength<br>&beta;<sub>t,i</sub>",
+  attackGoals     = "Attack strength<br>&alpha;<sub>t,i</sub>",
+  defend          = "Defence strength<br>&beta;<sub>t,i</sub>",
+  delta           = "Home advantage<br>&delta; ~ Uniform",
+  lambda_home     = "Home scoring rate<br>&lambda;<sub>1</sub>",
+  lambda_away     = "Away scoring rate<br>&lambda;<sub>2</sub>",
+  homeGoals       = "Home goals",
+  awayGoals       = "Away goals",
+  diffGoals       = "Diff goals"
+)
+
+prior_nodes    <- c("muStd", "priors", "delta"
+                    )
+strength_nodes <- c( "epsAtt", "epsDef", "attackGoals_raw", "defend_raw", "attackGoals", "defend","muAttGoals_raw", "muDef_raw")
+gen_nodes      <- c("lambda_home", "lambda_away", "homeGoals", "awayGoals", "diffGoals")
+
+# Pastel fills
+prior_fill    <- "#D8C8F0"   
+strength_fill <- "#B2DFD4"  
+gen_fill      <- "#FAD9A1"   
+
+# Darker border colours for the label outlines
+prior_col    <- "black"
+strength_col <- "black"
+gen_col      <- "black"
+
+assign_fill <- function(name) {
+  dplyr::case_when(
+    name %in% prior_nodes    ~ prior_fill,
+    name %in% strength_nodes ~ strength_fill,
+    name %in% gen_nodes      ~ gen_fill,
+    TRUE                     ~ "grey90"
+  )
+}
+
+assign_colour <- function(name) {
+  dplyr::case_when(
+    name %in% prior_nodes    ~ prior_col,
+    name %in% strength_nodes ~ strength_col,
+    name %in% gen_nodes      ~ gen_col,
+    TRUE                     ~ "grey60"
+  )
+}
+
+tidy_dag$data$label      <- node_labels[tidy_dag$data$name]
+tidy_dag$data$fill       <- assign_fill(tidy_dag$data$name)
+tidy_dag$data$label_col  <- assign_colour(tidy_dag$data$name)
+
+
+p <- ggplot(tidy_dag, aes(x = x, y = y, xend = xend, yend = yend)) +
+  geom_dag_edges(edge_colour = "grey50") +
+  geom_richtext(
+    aes(label = label, fill = fill, colour = label_col),
+    size          = 2.8,
+    lineheight    = 0.95,
+    label.size    = 0.5,          # border thickness
+    label.padding = unit(0.4, "lines"),
+    label.r       = unit(0.15, "lines")
+  ) +
+
+  scale_fill_identity() +
+  scale_colour_identity() +
+  theme_dag() +
+  theme(plot.background = element_rect(fill = "white", colour = NA))
+
+p
+```
+
+```{r}
+
+
+dag <- dagitty('dag {
+  muStd    [pos="0,0"]
+  prior    [pos="0,-3"]
+
+  muAttGoals_raw [pos="-2,-1.5"]
+  muDef_raw      [pos="2,-1.5"]
+
+  attackGoals_raw [pos="-2,-4.5"]
+  defend_raw      [pos="2,-4.5"]
+
+  attackGoals [pos="-2,-6"]
+  defend      [pos="2,-6"]
+
+  delta [pos="0,-6"]
+
+  lambda_home [pos="-1,-7.5"]
+  lambda_away [pos="1,-7.5"]
+
+  homeGoals [pos="-1,-9"]
+  awayGoals [pos="1,-9"]
+  diffGoals [pos="0,-9"]
+
+  muStd -> muAttGoals_raw
+  muStd -> muDef_raw
+
+  prior -> attackGoals_raw
+  prior -> defend_raw
+
+  muAttGoals_raw -> attackGoals_raw
+  muDef_raw      -> defend_raw
+
+  attackGoals_raw -> attackGoals
+  defend_raw      -> defend
+
+  attackGoals -> lambda_home
+  defend      -> lambda_home
+  delta       -> lambda_home
+
+  attackGoals -> lambda_away
+  defend      -> lambda_away
+
+  lambda_home -> homeGoals
+  lambda_away -> awayGoals
+
+  homeGoals -> diffGoals
+  awayGoals -> diffGoals
+}')
+
+tidy_dag <- tidy_dagitty(dag)
+
+node_labels <- c(
+  muStd           = "Uniform variance prior",
+  prior           = "AR(1) priors",
+
+  muAttGoals_raw  = "Attack mean<br>&mu;<sub>&alpha;</sub>",
+  muDef_raw       = "Defence mean<br>&mu;<sub>&beta;</sub>",
+
+  attackGoals_raw = "Raw attack strength<br>&alpha;<sub>t,i</sub>",
+  defend_raw      = "Raw defence strength<br>&beta;<sub>t,i</sub>",
+
+  attackGoals     = "Attack strength<br>&alpha;<sub>t,i</sub>",
+  defend          = "Defence strength<br>&beta;<sub>t,i</sub>",
+
+  delta           = "Home advantage<br>&delta;",
+
+  lambda_home     = "Home scoring rate<br>&lambda;<sub>1</sub>",
+  lambda_away     = "Away scoring rate<br>&lambda;<sub>2</sub>",
+
+  homeGoals       = "Home goals",
+  awayGoals       = "Away goals",
+  diffGoals       = "Diff goals"
+)
+
+prior_nodes <- c(
+  "muStd",
+  "prior",
+  "delta"
+)
+
+strength_nodes <- c(
+  "muAttGoals_raw",
+  "muDef_raw",
+  "attackGoals_raw",
+  "defend_raw",
+  "attackGoals",
+  "defend"
+)
+
+gen_nodes <- c(
+  "lambda_home",
+  "lambda_away",
+  "homeGoals",
+  "awayGoals",
+  "diffGoals"
+)
+
+# Pastel fills
+prior_fill    <- "#D8C8F0"
+strength_fill <- "#B2DFD4"
+gen_fill      <- "#FAD9A1"
+
+# Border colours
+prior_col    <- "black"
+strength_col <- "black"
+gen_col      <- "black"
+
+assign_fill <- function(name) {
+  dplyr::case_when(
+    name %in% prior_nodes    ~ prior_fill,
+    name %in% strength_nodes ~ strength_fill,
+    name %in% gen_nodes      ~ gen_fill,
+    TRUE                     ~ "grey90"
+  )
+}
+
+assign_colour <- function(name) {
+  dplyr::case_when(
+    name %in% prior_nodes    ~ prior_col,
+    name %in% strength_nodes ~ strength_col,
+    name %in% gen_nodes      ~ gen_col,
+    TRUE                     ~ "grey60"
+  )
+}
+
+tidy_dag$data$label     <- node_labels[tidy_dag$data$name]
+tidy_dag$data$fill      <- assign_fill(tidy_dag$data$name)
+tidy_dag$data$label_col <- assign_colour(tidy_dag$data$name)
+
+p <- ggplot(
+  tidy_dag,
+  aes(x = x, y = y, xend = xend, yend = yend)
+) +
+  geom_dag_edges(edge_colour = "grey50") +
+
+  geom_richtext(
+    aes(label = label, fill = fill, colour = label_col),
+    size          = 2.8,
+    lineheight    = 0.95,
+    label.size    = 0.5,
+    label.padding = unit(0.4, "lines"),
+    label.r       = unit(0.15, "lines")
+  ) +
+
+  scale_fill_identity() +
+  scale_colour_identity() +
+
+  theme_dag() +
+
+  theme(
+    plot.background = element_rect(fill = "white", colour = NA)
+  )
+
+p
+```
+
